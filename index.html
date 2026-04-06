@@ -52,6 +52,7 @@
     input[type="file"] {
       margin-top: 10px;
       margin-bottom: 10px;
+      color: white;
     }
 
     button {
@@ -75,6 +76,7 @@
       border-radius: 8px;
       background: #334155;
       word-break: break-word;
+      line-height: 1.5;
     }
 
     .error {
@@ -121,6 +123,21 @@
   </div>
 
   <script>
+    const BACKEND_URL = "https://api.seacvia.webs.upv.es";
+
+    async function leerErrorComoTexto(res) {
+      try {
+        const data = await res.json();
+        return data.error || "Error inesperado.";
+      } catch {
+        try {
+          return await res.text();
+        } catch {
+          return "Error inesperado.";
+        }
+      }
+    }
+
     async function clasificar() {
       const texto = document.getElementById("texto").value.trim();
       const resultado = document.getElementById("resultado");
@@ -133,7 +150,7 @@
       resultado.innerHTML = '<div class="resultado">Procesando...</div>';
 
       try {
-        const res = await fetch("/predict", {
+        const res = await fetch(`${BACKEND_URL}/predict`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json"
@@ -141,10 +158,16 @@
           body: JSON.stringify({ text: texto })
         });
 
+        if (!res.ok) {
+          const mensaje = await leerErrorComoTexto(res);
+          resultado.innerHTML = `<div class="resultado error">${mensaje}</div>`;
+          return;
+        }
+
         const data = await res.json();
 
-        if (!res.ok) {
-          resultado.innerHTML = `<div class="resultado error">${data.error || "Error al clasificar."}</div>`;
+        if (!data.predicciones || !Array.isArray(data.predicciones)) {
+          resultado.innerHTML = '<div class="resultado error">La respuesta del backend no tiene el formato esperado.</div>';
           return;
         }
 
@@ -174,25 +197,27 @@
       estado.innerHTML = '<div class="resultado">Procesando archivo...</div>';
 
       try {
-        const res = await fetch("/predict_excel", {
+        const res = await fetch(`${BACKEND_URL}/predict_excel`, {
           method: "POST",
           body: formData
         });
 
         if (!res.ok) {
-          const data = await res.json().catch(() => ({}));
-          estado.innerHTML = `<div class="resultado error">${data.error || "Error al procesar el archivo."}</div>`;
+          const mensaje = await leerErrorComoTexto(res);
+          estado.innerHTML = `<div class="resultado error">${mensaje}</div>`;
           return;
         }
 
         const blob = await res.blob();
         const url = window.URL.createObjectURL(blob);
+
         const a = document.createElement("a");
         a.href = url;
         a.download = "resultados_clasificados.xlsx";
         document.body.appendChild(a);
         a.click();
         a.remove();
+
         window.URL.revokeObjectURL(url);
 
         estado.innerHTML = '<div class="resultado ok">Archivo procesado y descargado correctamente.</div>';
@@ -206,15 +231,17 @@
       historial.innerHTML = '<div class="resultado">Cargando historial...</div>';
 
       try {
-        const res = await fetch("/historial");
-        const data = await res.json();
+        const res = await fetch(`${BACKEND_URL}/historial`);
 
         if (!res.ok) {
-          historial.innerHTML = '<div class="resultado error">No se pudo cargar el historial.</div>';
+          const mensaje = await leerErrorComoTexto(res);
+          historial.innerHTML = `<div class="resultado error">${mensaje}</div>`;
           return;
         }
 
-        if (!data.length) {
+        const data = await res.json();
+
+        if (!Array.isArray(data) || data.length === 0) {
           historial.innerHTML = '<div class="resultado">No hay historial todavía.</div>';
           return;
         }
