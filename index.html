@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Clasificador Médico</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: #0f172a;
+      color: white;
+      padding: 30px;
+    }
+
+    h1 {
+      margin-top: 0;
+      margin-bottom: 25px;
+      font-size: 32px;
+    }
+
+    .contenedor {
+      display: grid;
+      gap: 20px;
+    }
+
+    .bloque {
+      background: #1e293b;
+      border-radius: 12px;
+      padding: 20px;
+    }
+
+    h2 {
+      margin-top: 0;
+      font-size: 22px;
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 140px;
+      border-radius: 8px;
+      border: none;
+      padding: 12px;
+      font-size: 15px;
+      resize: vertical;
+    }
+
+    input[type="file"] {
+      margin-top: 10px;
+      margin-bottom: 10px;
+    }
+
+    button {
+      background: #2563eb;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 16px;
+      font-size: 15px;
+      cursor: pointer;
+      margin-top: 10px;
+    }
+
+    button:hover {
+      background: #1d4ed8;
+    }
+
+    .resultado {
+      margin-top: 12px;
+      padding: 10px;
+      border-radius: 8px;
+      background: #334155;
+      word-break: break-word;
+    }
+
+    .error {
+      background: #7f1d1d;
+    }
+
+    .ok {
+      background: #14532d;
+    }
+
+    .small {
+      color: #cbd5e1;
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+  <h1>Clasificador Médico</h1>
+
+  <div class="contenedor">
+    <div class="bloque">
+      <h2>Clasificación manual</h2>
+      <p class="small">Introduce un texto médico y obtén las 3 clases más probables.</p>
+      <textarea id="texto" placeholder="Escribe aquí el texto clínico..."></textarea>
+      <br />
+      <button onclick="clasificar()">Clasificar</button>
+      <div id="resultado"></div>
+    </div>
+
+    <div class="bloque">
+      <h2>Clasificación por Excel</h2>
+      <p class="small">El archivo debe contener una columna llamada <strong>texto</strong>.</p>
+      <input type="file" id="file" accept=".xlsx,.xls,.csv" />
+      <br />
+      <button onclick="subirExcel()">Procesar archivo</button>
+      <div id="estado"></div>
+    </div>
+
+    <div class="bloque">
+      <h2>Historial</h2>
+      <button onclick="mostrarHistorial()">Actualizar historial</button>
+      <div id="historial"></div>
+    </div>
+  </div>
+
+  <script>
+    async function clasificar() {
+      const texto = document.getElementById("texto").value.trim();
+      const resultado = document.getElementById("resultado");
+
+      if (!texto) {
+        resultado.innerHTML = '<div class="resultado error">Introduce un texto antes de clasificar.</div>';
+        return;
+      }
+
+      resultado.innerHTML = '<div class="resultado">Procesando...</div>';
+
+      try {
+        const res = await fetch("/predict", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({ text: texto })
+        });
+
+        const data = await res.json();
+
+        if (!res.ok) {
+          resultado.innerHTML = `<div class="resultado error">${data.error || "Error al clasificar."}</div>`;
+          return;
+        }
+
+        let html = "";
+        data.predicciones.forEach(item => {
+          html += `<div class="resultado">${item.clase} → ${item.prob}%</div>`;
+        });
+
+        resultado.innerHTML = html;
+      } catch (error) {
+        resultado.innerHTML = '<div class="resultado error">No se pudo conectar con el backend.</div>';
+      }
+    }
+
+    async function subirExcel() {
+      const fileInput = document.getElementById("file");
+      const estado = document.getElementById("estado");
+
+      if (!fileInput.files.length) {
+        estado.innerHTML = '<div class="resultado error">Selecciona un archivo primero.</div>';
+        return;
+      }
+
+      const formData = new FormData();
+      formData.append("file", fileInput.files[0]);
+
+      estado.innerHTML = '<div class="resultado">Procesando archivo...</div>';
+
+      try {
+        const res = await fetch("/predict_excel", {
+          method: "POST",
+          body: formData
+        });
+
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          estado.innerHTML = `<div class="resultado error">${data.error || "Error al procesar el archivo."}</div>`;
+          return;
+        }
+
+        const blob = await res.blob();
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "resultados_clasificados.xlsx";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.URL.revokeObjectURL(url);
+
+        estado.innerHTML = '<div class="resultado ok">Archivo procesado y descargado correctamente.</div>';
+      } catch (error) {
+        estado.innerHTML = '<div class="resultado error">No se pudo conectar con el backend.</div>';
+      }
+    }
+
+    async function mostrarHistorial() {
+      const historial = document.getElementById("historial");
+      historial.innerHTML = '<div class="resultado">Cargando historial...</div>';
+
+      try {
+        const res = await fetch("/historial");
+        const data = await res.json();
+
+        if (!res.ok) {
+          historial.innerHTML = '<div class="resultado error">No se pudo cargar el historial.</div>';
+          return;
+        }
+
+        if (!data.length) {
+          historial.innerHTML = '<div class="resultado">No hay historial todavía.</div>';
+          return;
+        }
+
+        let html = "";
+        data.slice(-10).reverse().forEach(fila => {
+          html += `
+            <div class="resultado">
+              <strong>Texto:</strong> ${fila.texto || ""}<br>
+              <strong>Top 1:</strong> ${fila.clase_1 || "-"} (${fila.prob_1 || 0}%)<br>
+              <strong>Top 2:</strong> ${fila.clase_2 || "-"} (${fila.prob_2 || 0}%)<br>
+              <strong>Top 3:</strong> ${fila.clase_3 || "-"} (${fila.prob_3 || 0}%)<br>
+              <strong>Fecha:</strong> ${fila.timestamp || "-"}
+            </div>
+          `;
+        });
+
+        historial.innerHTML = html;
+      } catch (error) {
+        historial.innerHTML = '<div class="resultado error">No se pudo conectar con el backend.</div>';
+      }
+    }
+  </script>
+</body>
+</html>
